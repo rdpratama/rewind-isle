@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rewind Isle — the voxel sandbox where every mistake can be un-mined</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #0b1626; font-family: "Trebuchet MS", Verdana, sans-serif; }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; }
+  .panel { position: absolute; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.7); user-select: none; pointer-events: none; }
+  #hud { top: 12px; left: 14px; font-size: 18px; line-height: 1.5; }
+  #hud .big { font-size: 22px; font-weight: bold; }
+  #echoWrap { margin-top: 4px; }
+  #echoBarOuter { width: 190px; height: 12px; border: 2px solid #fff; border-radius: 6px; background: rgba(0,0,0,.35); overflow: hidden; }
+  #echoBar { height: 100%; width: 0%; background: linear-gradient(90deg, #37e0ff, #b46bff); transition: width .15s; }
+  #compass { top: 12px; right: 16px; text-align: right; font-size: 18px; }
+  #compassArrow { font-size: 30px; line-height: 1; display: inline-block; }
+  #crosshair { top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 26px; color: rgba(255,255,255,.9); }
+  #msg { bottom: 96px; left: 50%; transform: translateX(-50%); font-size: 20px; font-weight: bold; text-align: center; white-space: nowrap; }
+  #hotbar { bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; pointer-events: none; }
+  .slot { width: 52px; height: 52px; border: 3px solid rgba(255,255,255,.55); border-radius: 8px; background: rgba(0,0,0,.4); position: relative; }
+  .slot.sel { border-color: #ffe14d; box-shadow: 0 0 12px #ffe14d; }
+  .slot .sw { position: absolute; inset: 8px; border-radius: 4px; }
+  .slot .n { position: absolute; left: 4px; top: 1px; font-size: 12px; color: #fff; text-shadow: 0 1px 2px #000; }
+  .slot .c { position: absolute; right: 4px; bottom: 1px; font-size: 13px; font-weight: bold; color: #fff; text-shadow: 0 1px 2px #000; }
+  .slot .lbl { position: absolute; left: 0; right: 0; bottom: -18px; text-align: center; font-size: 10px; white-space: nowrap; color: #fff; }
+  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; color: #fff; background: rgba(6, 18, 38, .62); z-index: 5; }
+  .overlay h1 { font-size: 58px; margin: 0 0 6px; letter-spacing: 2px; text-shadow: 0 4px 0 #123, 0 8px 24px rgba(0,0,0,.8); }
+  .overlay h1 .rw { color: #37e0ff; }
+  .overlay h2 { font-size: 26px; margin: 0 0 18px; font-weight: normal; color: #cfeaff; }
+  .overlay p { font-size: 17px; line-height: 1.65; margin: 6px 0; max-width: 640px; }
+  .overlay .keys { font-size: 15px; color: #ffe14d; }
+  .overlay button { pointer-events: auto; cursor: pointer; margin-top: 22px; font-size: 22px; font-weight: bold; padding: 12px 34px; border-radius: 10px; border: 3px solid #ffe14d; background: #123a6b; color: #fff; }
+  .overlay button:hover { background: #1d5596; }
+  .hidden { display: none !important; }
+  #rewindFlash { position: absolute; inset: 0; background: radial-gradient(circle, rgba(55,224,255,.55), rgba(180,107,255,.25) 70%, transparent); opacity: 0; pointer-events: none; z-index: 4; transition: opacity .12s; }
+  #selftest { position: absolute; left: 4px; bottom: 2px; font-size: 10px; color: rgba(255,255,255,.55); z-index: 9; pointer-events: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<div id="app"></div>
+<div id="hud" class="panel hidden">
+  <div class="big">◆ Starshards <span id="shards">0 / 8</span></div>
+  <div class="big">♥ Lives <span id="lives">♥♥♥</span></div>
+  <div id="echoWrap">⏪ Echo charge <span id="echoSecs">0.0s</span>
+    <div id="echoBarOuter"><div id="echoBar"></div></div>
+  </div>
+  <div>⏱ <span id="timer">0:00</span> &nbsp; ▣ <span id="mined">0</span> mined</div>
+</div>
+<div id="compass" class="panel hidden">
+  <div>Nearest shard <span id="shardDist">—</span></div>
+  <div id="compassArrow">▲</div>
+</div>
+<div id="crosshair" class="panel hidden">+</div>
+<div id="msg" class="panel hidden"></div>
+<div id="hotbar" class="panel hidden"></div>
+<div id="rewindFlash"></div>
+<div id="title" class="overlay">
+  <h1>REWIND <span class="rw">ISLE</span></h1>
+  <h2>The voxel sandbox where every mistake can be un-mined.</h2>
+  <p>Mine the floating isle, build whatever you like, and dig up all
+  <b>8 starshards</b> buried in its stone. Fall off the edge and you lose a
+  life — you have three.</p>
+  <p>Every block you break leaves a glowing <b>echo</b> behind. Press
+  <b>R</b> and time rewinds: the blocks come back, you return to where you
+  were, and shards collected in those seconds go back into the rock.
+  Mining earns the echo charge that rewind spends.</p>
+  <p class="keys">WASD move &nbsp;·&nbsp; Mouse look &nbsp;·&nbsp; SPACE jump &nbsp;·&nbsp; SHIFT sprint<br>
+  Left-click mine &nbsp;·&nbsp; Right-click place &nbsp;·&nbsp; 1–6 hotbar &nbsp;·&nbsp; R rewind &nbsp;·&nbsp; M mute</p>
+  <button id="playBtn">▶ &nbsp;PLAY</button>
+</div>
+<div id="win" class="overlay hidden">
+  <h1>ISLE <span class="rw">REWOUND</span>!</h1>
+  <h2 id="winText">All 8 starshards found.</h2>
+  <p id="winStats"></p>
+  <button id="winBtn">↻ &nbsp;PLAY AGAIN</button>
+</div>
+<div id="over" class="overlay hidden">
+  <h1>LOST TO THE <span class="rw">VOID</span></h1>
+  <h2 id="overText">Three falls, no echoes left.</h2>
+  <p id="overStats"></p>
+  <button id="overBtn">↻ &nbsp;TRY AGAIN</button>
+</div>
+<div id="selftest">booting…</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
